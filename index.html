@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyTube</title>
+<style>
+:root{--bg:#0f0f0f;--panel:#272727;--text:#f1f1f1;--muted:#aaa;--accent:#ff0033}
+@media (prefers-color-scheme: light){:root{--bg:#fff;--panel:#f2f2f2;--text:#0f0f0f;--muted:#606060}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{position:sticky;top:0;z-index:5;display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--panel)}
+.logo{font-weight:700;font-size:20px;cursor:pointer;white-space:nowrap}
+.logo span{background:var(--accent);color:#fff;border-radius:6px;padding:2px 8px;margin-right:4px}
+form{flex:1;display:flex;max-width:640px;margin:0 auto}
+input[type=search]{flex:1;padding:9px 14px;border:1px solid var(--muted);border-radius:20px 0 0 20px;background:var(--bg);color:var(--text);font-size:15px}
+form button{padding:0 18px;border:1px solid var(--muted);border-left:0;border-radius:0 20px 20px 0;background:var(--panel);color:var(--text);cursor:pointer}
+#keyBtn{background:var(--panel);color:var(--text);border:0;border-radius:16px;padding:8px 12px;cursor:pointer;font-size:13px}
+main{padding:16px;max-width:1400px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px 14px}
+.card{cursor:pointer}
+.card img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:var(--panel)}
+.card h3{font-size:15px;margin:8px 0 2px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card p{margin:0;font-size:13px;color:var(--muted)}
+.watch{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:24px}
+@media(max-width:900px){.watch{grid-template-columns:1fr}}
+.player{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.watch h1{font-size:20px;margin:12px 0 4px}
+.desc{background:var(--panel);border-radius:12px;padding:12px;margin-top:12px;font-size:14px;white-space:pre-wrap}
+.side .card{display:flex;gap:10px;margin-bottom:12px}
+.side .card img{width:160px;flex-shrink:0}
+.side .card h3{margin:0 0 4px;font-size:14px}
+.note{background:var(--panel);padding:12px 14px;border-radius:12px;margin-bottom:16px;font-size:14px}
+dialog{border:0;border-radius:14px;background:var(--bg);color:var(--text);max-width:460px;width:92%}
+dialog input{width:100%;padding:9px;margin:10px 0;border-radius:8px;border:1px solid var(--muted);background:var(--bg);color:var(--text)}
+dialog button{padding:8px 14px;border-radius:16px;border:0;cursor:pointer;margin-right:6px}
+.primary{background:var(--accent);color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" id="home"><span>▶</span>MyTube</div>
+  <form id="searchForm"><input id="q" type="search" placeholder="Search videos" autocomplete="off"><button type="submit">Search</button></form>
+  <button id="keyBtn">API key</button>
+</header>
+<main id="view"></main>
+
+<dialog id="keyDlg">
+  <h3>YouTube Data API key</h3>
+  <p style="font-size:14px;color:var(--muted)">Paste a free key from Google Cloud (enable "YouTube Data API v3") to search all of YouTube. Leave it empty to use demo mode with a few sample videos.</p>
+  <input id="keyInput" placeholder="AIza...">
+  <button class="primary" id="saveKey">Save</button><button id="closeKey">Cancel</button>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const view = $('#view');
+let apiKey = '';
+try { apiKey = localStorage.getItem('yt_key') || ''; } catch (e) {}
+
+// Demo catalog used when no API key is set
+const DEMO = [
+  {id:'dQw4w9WgXcQ', title:'Rick Astley - Never Gonna Give You Up', channel:'Rick Astley'},
+  {id:'jNQXAC9IVRw', title:'Me at the zoo', channel:'jawed'},
+  {id:'9bZkp7q19f0', title:'PSY - GANGNAM STYLE', channel:'officialpsy'},
+  {id:'kJQP7kiw5Fk', title:'Luis Fonsi - Despacito ft. Daddy Yankee', channel:'Luis Fonsi'}
+].map(v => ({...v, thumb:`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, desc:'Demo mode video. Add an API key to search all of YouTube.'}));
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function search(query) {
+  if (!apiKey) {
+    const t = query.toLowerCase();
+    return DEMO.filter(v => !t || v.title.toLowerCase().includes(t) || v.channel.toLowerCase().includes(t));
+  }
+  const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=24&q=' + encodeURIComponent(query) + '&key=' + encodeURIComponent(apiKey);
+  const r = await fetch(url);
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message);
+  return j.items.map(i => ({
+    id: i.id.videoId, title: i.snippet.title, channel: i.snippet.channelTitle,
+    thumb: i.snippet.thumbnails.high.url, desc: i.snippet.description
+  }));
+}
+
+function cardHTML(v) {
+  return `<div class="card" data-id="${v.id}"><img src="${esc(v.thumb)}" alt=""><div><h3>${esc(v.title)}</h3><p>${esc(v.channel)}</p></div></div>`;
+}
+
+let current = [];
+function showResults(list, query) {
+  current = list;
+  const note = apiKey ? '' : '<div class="note">Demo mode: only a few sample videos. Click "API key" to search all of YouTube.</div>';
+  view.innerHTML = note + (list.length ? `<div class="grid">${list.map(cardHTML).join('')}</div>` : '<p>No videos found.</p>');
+}
+
+function watch(id) {
+  const v = current.find(x => x.id === id) || DEMO.find(x => x.id === id);
+  if (!v) return;
+  const side = current.filter(x => x.id !== id).slice(0, 10);
+  view.innerHTML = `<div class="watch"><div>
+    <div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+    <h1>${esc(v.title)}</h1><p style="color:var(--muted);margin:0">${esc(v.channel)}</p>
+    <div class="desc">${esc(v.desc || '')}</div></div>
+    <div class="side">${side.map(cardHTML).join('')}</div></div>`;
+  window.scrollTo(0, 0);
+}
+
+async function run(query) {
+  view.innerHTML = '<p>Loading…</p>';
+  try { showResults(await search(query), query); }
+  catch (e) { view.innerHTML = `<div class="note">Search failed: ${esc(e.message)}</div>`; }
+}
+
+view.addEventListener('click', e => {
+  const c = e.target.closest('.card');
+  if (c) watch(c.dataset.id);
+});
+$('#searchForm').addEventListener('submit', e => { e.preventDefault(); run($('#q').value.trim()); });
+$('#home').addEventListener('click', () => { $('#q').value = ''; run(''); });
+$('#keyBtn').addEventListener('click', () => { $('#keyInput').value = apiKey; $('#keyDlg').showModal(); });
+$('#closeKey').addEventListener('click', () => $('#keyDlg').close());
+$('#saveKey').addEventListener('click', () => {
+  apiKey = $('#keyInput').value.trim();
+  try { localStorage.setItem('yt_key', apiKey); } catch (e) {}
+  $('#keyDlg').close();
+  run($('#q').value.trim());
+});
+
+run('');
+</script>
+</body>
+</html>
